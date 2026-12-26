@@ -10,12 +10,13 @@ This document describes all changes to the original program and the reasons for 
 
 ### Patch
 
-`patches/minibuilder.patch` is applied after the imports have been replaced. It adds 32 lines and removes 68 in 6 files. The paths are relative to `AirMiniBuilder/src`.
+`patches/minibuilder.patch` is applied after the imports have been replaced. It adds 34 lines and removes 68 in 7 files. The paths are relative to `AirMiniBuilder/src`.
 
 | File | Change |
 |---|---|
 | `ro/minibuilder/main/air/MainWindow.as` | A project is opened by the host page in a new player instead of a new native window. *Close Project* now checks for unsaved files. The original discarded them without a warning. |
 | `ro/minibuilder/main/air/Preferences.as` | Default value for the path of the AIR SDK |
+| `ro/minibuilder/main/editor/ImageEditor.as` | Rejects SWF files with the extension of an image. By default, AIR does not execute code that is loaded with `Loader.loadBytes()`. Ruffle does, which would give such a file access to the page. |
 | `ro/minibuilder/swcparser/SWFParser.as` | Accepts SWC files with a SWF version above 10 |
 | `ro/victordramba/scriptarea/ScriptArea.as` | Line height and character width are fractional numbers |
 | `ro/victordramba/scriptarea/ScriptAreaEvents.as` | Focus after a mouse click, character input |
@@ -77,4 +78,5 @@ The versions, download addresses and checksums are defined at the beginning of `
 
 - **Ruffle:** Check the workarounds listed above, in particular code completion, clipboard, dialogs and the project tree. The function `acceptComposedText()` depends on element IDs in Ruffle's shadow DOM (`container`, `virtual-keyboard`).
 - **OpenJDK:** The worker uses the functions `_jvm_enable_ring_buffer_stdin` and `_jvm_stdin_write` of the emscripten-forge package. Compare `web/compiler.js` with `openjdk21-web.js` in the new package.
+- **All:** Run `tests/smoke.py` after the build.
 - **MiniBuilder:** `patch` stops with an error if the patch no longer applies. `fix-aswing.py` stops if the AsWing library has an unexpected structure.

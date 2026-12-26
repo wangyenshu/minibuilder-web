@@ -21,7 +21,8 @@
 
 const base = new URL('java/', self.location).href;
 const fail = e => postMessage({event: 'failed', message: String(e && e.message || e)});
-let vm, outputs = {};
+const outputs = {};   // request ID -> path of the SWF file
+let vm;
 
 importScripts(base + 'openjdk21.js');
 
@@ -34,13 +35,21 @@ function onOutput(line) {
 	if (event === 'done') {
 		message.log = vm.FS.readFile(`/tmp/${id}.log`, {encoding: 'utf8'});
 		if (message.log.startsWith('compile-ok')) message.output = vm.FS.readFile(outputs[id]).slice();
+		for (const file of [`/tmp/${id}.xml`, `/tmp/${id}.log`]) vm.FS.unlink(file);
+		delete outputs[id];
 	}
 	postMessage(message);
 }
 
+async function load(url) {
+	const response = await fetch(url);
+	if (!response.ok) throw new Error(`${url}: HTTP status ${response.status}`);
+	return new Uint8Array(await response.arrayBuffer());
+}
+
 async function start() {
-	const names = await (await fetch('sdk/files.json')).json();
-	const files = await Promise.all(names.map(async name => [name, new Uint8Array(await (await fetch('sdk/' + name)).arrayBuffer())]));
+	const names = JSON.parse(new TextDecoder().decode(await load('sdk/files.json')));
+	const files = await Promise.all(names.map(async name => [name, await load('sdk/' + name)]));
 	const module = {
 		thisProgram: '/java/bin/java',
 		mainScriptUrlOrBlob: base + 'openjdk21.js',

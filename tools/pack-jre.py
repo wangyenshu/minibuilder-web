@@ -7,7 +7,7 @@ Omits lib/ct.sym, which is used only by javac. If jlink and jimage from a JDK 21
 relinked with the modules in MODULES and their dependencies. The modules are stored uncompressed because
 compressing the complete archive gives a smaller file.
 """
-import gzip, json, pathlib, re, shutil, subprocess, sys, tempfile
+import gzip, json, pathlib, shutil, subprocess, sys, tempfile
 
 MODULES = 'java.desktop,java.logging,java.management,java.sql,jdk.xml.dom'
 NAME = 'openjdk21-jre'
@@ -16,7 +16,7 @@ source, target = map(pathlib.Path, sys.argv[1:])
 
 def link(modules, work):
     """Relinks the content of lib/modules. Returns the new content, or None if jlink is not available."""
-    version = subprocess.run(['jlink', '--version'], stdout=subprocess.PIPE, text=True).stdout if shutil.which('jlink') and shutil.which('jimage') else ''
+    version = subprocess.run(['jlink', '--version'], check=True, stdout=subprocess.PIPE, text=True).stdout if shutil.which('jlink') and shutil.which('jimage') else ''
     if not version.startswith('21'):
         return print('  JDK 21 not found, using the complete class library')
     (work / 'modules').write_bytes(modules)

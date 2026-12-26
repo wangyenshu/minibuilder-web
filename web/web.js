@@ -31,14 +31,35 @@ function status(text, bad = false) {
 	$('status').className = bad ? 'bad' : '';
 }
 
+/** Loads a file of the website. */
+async function load(url) {
+	const response = await fetch(url);
+	if (!response.ok) throw new Error(`${url}: HTTP status ${response.status}`);
+	return new Uint8Array(await response.arrayBuffer());
+}
+
 /* ---- 1. disk ---- */
 
 const disk = new Map();   // path -> {data: Uint8Array, time} for files, {time} for directories. time is the modification time in ms
 let database;
 
-function store(write) {
-	const store = database.transaction('disk', 'readwrite').objectStore('disk');
-	write(store).onerror = e => status('Could not save: ' + e.target.error.message, true);
+// Other browser tabs with this site use the same database. Changes are exchanged to keep their copies of the disk identical.
+const otherTabs = new BroadcastChannel('minibuilder');
+otherTabs.onmessage = ({data: {path, entry}}) => { if (entry) disk.set(path, entry); else disk.delete(path); };
+
+/** Writes an entry to the database, or deletes it if entry is undefined. Entries outside of HOME are not persistent. */
+function persist(path, entry) {
+	if (path !== HOME && !path.startsWith(HOME + '/')) return;
+	const report = error => status(`Could not save ${path}: ${error ? error.message : 'transaction aborted'}`, true);
+	try {
+		const transaction = database.transaction('disk', 'readwrite'), store = transaction.objectStore('disk');
+		// Exceeding the storage quota aborts the transaction after the request has succeeded.
+		transaction.onabort = () => report(transaction.error);
+		if (entry) store.put(entry, path); else store.delete(path);
+		otherTabs.postMessage({path, entry});
+	} catch (e) {
+		report(e);
+	}
 }
 
 function openDisk() {
@@ -60,12 +81,12 @@ function openDisk() {
 	});
 }
 
-/** Adds or replaces an entry and creates missing parent directories. Only entries below HOME are persisted. */
+/** Adds or replaces an entry and creates missing parent directories. */
 function put(path, entry) {
 	if (path !== '/' && !disk.has(parentOf(path))) makeDir(parentOf(path));
 	entry.time = Date.now();
 	disk.set(path, entry);
-	if (path.startsWith(HOME)) store(s => s.put(entry, path));
+	persist(path, entry);
 }
 const writeFile = (path, data) => put(path, {data});
 const makeDir = path => { if (!disk.has(path)) put(path, {}); };
@@ -77,7 +98,7 @@ const isFile = path => !!(disk.get(path) && disk.get(path).data);
 function remove(path) {
 	for (const each of [path, ...inside(path)]) {
 		disk.delete(each);
-		if (each.startsWith(HOME)) store(s => s.delete(each));
+		persist(each);
 	}
 }
 
@@ -92,7 +113,7 @@ function copy(from, to) {
 const pump = async (data, stream) =>
 	new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(stream)).arrayBuffer());
 
-/** Returns [{name, data}] for the files of a ZIP archive. Supports the methods stored and deflate. */
+/** Returns [{name, data}] for the content of a ZIP archive. Directories have no data. Supports the methods stored and deflate. */
 async function unzip(bytes) {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), files = [];
 	let end = bytes.length - 22;
@@ -100,12 +121,18 @@ async function unzip(bytes) {
 	if (end < 0) throw new Error('this is not a .zip file');
 	let at = view.getUint32(end + 16, true);
 	for (let count = view.getUint16(end + 10, true); count > 0; count--) {
-		const nameLength = view.getUint16(at + 28, true), local = view.getUint32(at + 42, true);
-		const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength)).replace(/\\/g, '/');
+		const nameLength = view.getUint16(at + 28, true), local = view.getUint32(at + 42, true), method = view.getUint16(at + 10, true);
+		const rawName = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength)).replace(/\\/g, '/');
+		const segments = rawName.split('/').filter(segment => segment && segment !== '.'), name = segments.join('/');
 		const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
 		const packed = bytes.subarray(start, start + view.getUint32(at + 20, true));
-		if (!name.endsWith('/') && !name.split('/').includes('..'))
-			files.push({name, data: view.getUint16(at + 10, true) ? await pump(packed, new DecompressionStream('deflate-raw')) : packed.slice()});
+		if (name && !segments.includes('..') && segments[0] !== '__MACOSX') {   // metadata added by macOS
+			if (rawName.endsWith('/')) files.push({name});
+			else if (view.getUint16(at + 8, true) & 1) throw new Error(`${name} is encrypted`);
+			else if (method === 0) files.push({name, data: packed.slice()});
+			else if (method === 8) files.push({name, data: await pump(packed, new DecompressionStream('deflate-raw'))});
+			else throw new Error(`${name} uses an unsupported compression method`);
+		}
 		at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
 	}
 	return files;
@@ -116,7 +143,7 @@ const crcTable = Uint32Array.from({length: 256}, (_, n) => {
 	return n;
 });
 
-/** Creates a ZIP archive from [{name, data, time}]. Returns a Blob. */
+/** Creates a ZIP archive from [{name, data, time}]. Names of directories end with a slash. Returns a Blob. */
 async function zip(files) {
 	const parts = [], directory = [];
 	let offset = 0;
@@ -133,9 +160,10 @@ async function zip(files) {
 	for (const {name, data, time} of files) {
 		let crc = -1;
 		for (const byte of data) crc = crcTable[(crc ^ byte) & 255] ^ crc >>> 8;
-		const packed = await pump(data, new CompressionStream('deflate-raw')), bytes = new TextEncoder().encode(name), d = new Date(time);
-		// Fields shared by both headers. Flag 0x800: UTF-8 file name, method 8: deflate
-		const common = [[2, 20], [2, 0x800], [2, 8], [2, d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1],
+		const packed = data.length ? await pump(data, new CompressionStream('deflate-raw')) : data;
+		const bytes = new TextEncoder().encode(name), d = new Date(time);
+		// Fields shared by both headers. Flag 0x800: UTF-8 file name. Methods: 8 (deflate), 0 (stored)
+		const common = [[2, 20], [2, 0x800], [2, data.length ? 8 : 0], [2, d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1],
 			[2, d.getFullYear() - 1980 << 9 | d.getMonth() + 1 << 5 | d.getDate()], [4, ~crc >>> 0], [4, packed.length], [4, data.length], [2, bytes.length], [2, 0]];
 		const local = header(0x04034b50, common);
 		parts.push(local, bytes, packed);
@@ -147,6 +175,14 @@ async function zip(files) {
 }
 
 /* ---- 3. windows ---- */
+
+/*
+ * Hosts that are answered by this page, see window.fetch below. The IDE has access to all of them. A running SWF may come
+ * from an untrusted source: its requests to these hosts are redirected to ID.minibuilder.disk, which provides only the
+ * files of its project.
+ */
+const DISK_HOST = 'minibuilder.disk', SERVER_HOST = 'localhost:8564', PROJECT_HOST = 'minibuilder.googlecode.com';
+const LOCAL_HOSTS = /^https?:\/\/[^/?#]*(minibuilder\.disk|localhost:8564|minibuilder\.googlecode\.com)(?=[/?#]|$)/i;
 
 const windows = new Map();   // player id -> {id, kind: 'startup' | 'project' | 'run', path, tab, element, player, menu}
 let active, lastId = 0;
@@ -171,6 +207,7 @@ function openWindow(kind, path, title, config) {
 	win.loaded = player.ruffle().load({
 		autoplay: 'on', unmuteOverlay: 'hidden', splashScreen: false, contextMenu: 'off',
 		deviceFontRenderer: 'canvas',   // render text with the fonts of the browser
+		...(kind === 'run' && {allowScriptAccess: false, openUrlMode: 'confirm', urlRewriteRules: [[LOCAL_HOSTS, `http://${id}.${DISK_HOST}`]]}),
 		...config,
 	});
 	win.loaded.catch(e => status(`${title}: ${e.message || e}`, true));
@@ -412,7 +449,11 @@ async function compile(text, progress) {
 async function compileServer(request, query) {
 	if (request.method === 'GET') {
 		if (query.has('file')) return realFetch('sdk/' + query.get('file'));
-		if (query.has('log')) return new Response(logs.get(query.get('log')));
+		if (query.has('log')) {
+			const id = query.get('log'), log = logs.get(id);
+			logs.delete(id);
+			return new Response(log);
+		}
 		return new Response(isolated() ? 'Apache Flex SDK on OpenJDK 21, in this page' : null, {status: isolated() ? 200 : 503});
 	}
 	const text = await request.text(), command = new DOMParser().parseFromString(text, 'text/xml').documentElement;
@@ -441,18 +482,21 @@ const realFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
 	const url = new URL(input instanceof Request ? input.url : input, document.baseURI);
 	let response;
-	if (url.host === 'localhost:8564') response = await compileServer(input instanceof Request ? input : new Request(input, init), url.searchParams);
-	else if (url.host === 'minibuilder.disk') {
-		const path = decodeURIComponent(url.pathname);
-		response = isFile(path) ? new Response(disk.get(path).data) : new Response(null, {status: 404});
+	if (url.host === SERVER_HOST) response = await compileServer(input instanceof Request ? input : new Request(input, init), url.searchParams);
+	else if (url.host === DISK_HOST || url.host.endsWith('.' + DISK_HOST)) {
+		const path = decodeURIComponent(url.pathname), win = windows.get(url.host.split('.')[0]);
+		const allowed = url.host === DISK_HOST || win && path.startsWith(parentOf(parentOf(win.path)) + '/');   // the SWF is in PROJECT/bin-debug
+		response = allowed && isFile(path) ? new Response(disk.get(path).data) : new Response(null, {status: 404});
 	}
-	else if (url.host === 'minibuilder.googlecode.com') response = await realFetch('version.xml');
+	else if (url.host === PROJECT_HOST) response = await realFetch('version.xml');
 	else return realFetch(input, init);
 	if (!response.url) Object.defineProperty(response, 'url', {value: url.href});
 	return response;
 };
 
 /* ---- 6. run ---- */
+
+const MAX_OUTPUT_LINES = 1000;
 
 /** Plays a SWF file from the disk in a new tab. runtime: 'flashPlayer' or 'air' */
 function run(path, runtime = 'flashPlayer') {
@@ -464,17 +508,25 @@ function run(path, runtime = 'flashPlayer') {
 	for (const win of [...windows.values()]) if (win.kind === 'run' && win.path === path) closeWindow(win);
 	const win = openWindow('run', path, '▶ ' + nameOf(path), {
 		data: disk.get(path).data.slice(), swfFileName: nameOf(path), playerRuntime: runtime,
-		base: 'http://minibuilder.disk' + encodeURI(parentOf(path)) + '/',   // resolves relative URLs of the SWF to files on the disk
-		allowScriptAccess: false, letterbox: 'on',
+		base: `http://${DISK_HOST}${encodeURI(parentOf(path))}/`,   // resolves relative URLs of the SWF to files on the disk
+		letterbox: 'on',
 	});
 	const output = make('pre', {className: 'output', tabIndex: 0});
 	win.element.append(output);
+	let lines = [], scheduled = false;
+	const print = () => {
+		scheduled = false;
+		lines = lines.slice(-MAX_OUTPUT_LINES);
+		output.textContent = lines.join('\n');
+		output.scrollTop = output.scrollHeight;
+	};
 	win.loaded.then(() => {   // before the first frame is executed
 		win.player.ruffle().traceObserver = line => {
-			output.append(line + '\n');
-			output.scrollTop = output.scrollHeight;
+			lines.push(line);
+			if (!scheduled) requestAnimationFrame(print);
+			scheduled = true;
 		};
-	});
+	}, () => {});
 }
 
 /* ---- 7. files ---- */
@@ -514,29 +566,32 @@ function download(name, blob) {
 	setTimeout(URL.revokeObjectURL, 60000, link.href);
 }
 
-/** Writes [{name, data}] below a directory and extracts ZIP archives. Returns the paths of the projects found. */
-async function importFiles(files, dir) {
-	const found = [];
-	for (const {name, data} of files) {
-		if (/\.zip$/i.test(name)) {
-			const inner = await unzip(data);
-			// An archive without a common top-level folder is extracted to a folder with the name of the archive.
-			const single = inner.length && inner.every(f => f.name.includes('/') && f.name.split('/')[0] === inner[0].name.split('/')[0]);
-			found.push(...await importFiles(inner, single ? dir : dir + '/' + nameOf(name).replace(/\.zip$/i, '')));
-		} else {
-			writeFile(dir + '/' + name, data);
-			if (nameOf(name) === '.actionScriptProperties') found.push(parentOf(dir + '/' + name));
+/** Replaces the ZIP archives in [{name, data}] by their content. Archives in folders and in other archives are not extracted. */
+async function extractArchives(files) {
+	const result = [];
+	for (const file of files) {
+		if (file.name.includes('/') || !/\.zip$/i.test(file.name)) {
+			result.push(file);
+			continue;
 		}
+		const content = await unzip(file.data), top = new Set(content.map(({name}) => name.split('/')[0]));
+		// An archive without a common top-level folder is extracted to a folder with the name of the archive.
+		const prefix = top.size === 1 && content.every(({name, data}) => !data || name.includes('/')) ? '' : file.name.replace(/\.zip$/i, '') + '/';
+		result.push(...content.map(({name, data}) => ({name: prefix + name, data})));
 	}
-	return found;
+	return result;
 }
 
 const readAll = files => Promise.all(files.map(async file =>
 	({name: file.webkitRelativePath || file.name, data: new Uint8Array(await file.arrayBuffer())})));
 
+/** Imports [{name, data}] into a directory. Returns the paths of the projects found. */
 async function importInto(dir, files) {
 	try {
-		const projects = await importFiles(files, dir);
+		const entries = await extractArchives(files), existing = entries.filter(({name, data}) => data && disk.has(dir + '/' + name));
+		if (existing.length && !confirm(existing.length === 1 ? `Overwrite ${dir}/${existing[0].name}?` : `Overwrite ${existing.length} existing files in ${dir}?`)) return [];
+		for (const {name, data} of entries) if (data) writeFile(dir + '/' + name, data); else makeDir(dir + '/' + name);
+		const projects = entries.filter(({name}) => nameOf(name) === '.actionScriptProperties').map(({name}) => parentOf(dir + '/' + name));
 		status(`Imported ${files.length === 1 ? nameOf(files[0].name) : files.length + ' files'}`);
 		return projects;
 	} catch (e) {
@@ -560,12 +615,15 @@ $('filesChoose').onclick = () => { $('files').close(); filesChoose(filesDir); };
 $('filesNew').onclick = () => {
 	const name = (prompt('Name of the new folder') || '').trim();
 	if (!name) return;
-	if (/[\/\\]/.test(name) || disk.has(filesDir + '/' + name)) return status(`Can't create a folder named "${name}"`, true);
+	if (/[/\\]|^\.\.?$/.test(name) || disk.has(filesDir + '/' + name)) return status(`Can't create a folder named "${name}"`, true);
 	makeDir(filesDir + '/' + name);
 	drawFiles();
 };
 $('filesZip').onclick = async () => download(nameOf(filesDir) + '.zip',
-	await zip(inside(filesDir).filter(isFile).map(path => ({name: nameOf(filesDir) + path.slice(filesDir.length), ...disk.get(path)}))));
+	await zip(inside(filesDir).map(path => {
+		const {data, time} = disk.get(path);
+		return {name: nameOf(filesDir) + path.slice(filesDir.length) + (data ? '' : '/'), data: data || new Uint8Array(0), time};
+	})));
 
 /** Reads the files and folders of a drop event. Returns [{name, data}]. */
 async function dropped(items) {
@@ -583,9 +641,10 @@ addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', async e => {
 	e.preventDefault();
 	const files = await dropped([...e.dataTransfer.items]);
-	if (!files.length) return;
+	if (!files.length || !active) return;
 	if (active.kind === 'project' && files.length === 1 && !/\.zip$/i.test(files[0].name)) {
 		const path = active.path + '/assets/' + files[0].name;
+		if (disk.has(path) && !confirm(`Overwrite ${path}?`)) return;
 		writeFile(path, files[0].data);
 		callPlayer(active, 'mbDrop', [path]);
 	} else {
@@ -597,7 +656,7 @@ addEventListener('drop', async e => {
 
 /* ---- 8. startup ---- */
 
-window.miniBuilder = {disk, windows, startCompiler, showFiles, writeFile};   // for debugging in the browser console
+window.miniBuilder = {disk, windows, startCompiler, openProject, showFiles, writeFile};   // for debugging and tests
 
 (async () => {
 	// coi-serviceworker.js reloads the page once after its installation. If the worker is not active at that time, a
@@ -614,8 +673,8 @@ window.miniBuilder = {disk, windows, startCompiler, showFiles, writeFile};   // 
 	if (!document.createElement('canvas').getContext('webgl2') && !navigator.gpu) throw new Error('WebGL is not available in this browser');
 	await openDisk();
 	for (const dir of ['/', '/tmp', PROJECTS]) makeDir(dir);
-	const templates = await (await fetch('app/files.json')).json();
-	await Promise.all(templates.map(async name => writeFile('/app/' + name, new Uint8Array(await (await fetch('app/' + name)).arrayBuffer()))));
+	const templates = JSON.parse(new TextDecoder().decode(await load('app/files.json')));
+	await Promise.all(templates.map(async name => writeFile('/app/' + name, await load('app/' + name))));
 	$('loading').remove();
 	const open = JSON.parse(sessionStorage.getItem('open') || '[]').filter(path => disk.has(path));
 	openIDE('startup', null, 'Start');

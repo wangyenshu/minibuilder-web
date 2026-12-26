@@ -3,6 +3,8 @@
 #
 # Required tools: bash, curl, git, patch, tar, python3, JDK 9 or later (JDK 21 recommended).
 # All other components are downloaded to ./downloads, verified and reused by subsequent builds.
+#
+# If the environment variable SOURCE_URL is set, the website contains a link to this address.
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=$PWD GET=$PWD/downloads WORK=$PWD/work SITE=$PWD/site
@@ -25,7 +27,7 @@ say() { printf '\n== %s\n' "$*"; }
 check() { echo "$2  $1" | sha256sum -c --quiet - || { echo "Checksum mismatch: $1. Delete the file and run the script again." >&2; exit 1; }; }
 download() {   # URL SHA256
 	local file=$GET/${1##*/}
-	[ -f "$file" ] || { echo "  $1"; curl -fL --retry 3 -sS -o "$file.part" "$1"; mv "$file.part" "$file"; }
+	[ -f "$file" ] || { echo "  $1"; curl -fL --retry 5 --retry-all-errors -sS -o "$file.part" "$1"; mv "$file.part" "$file"; }
 	check "$file" "$2"
 }
 
@@ -38,6 +40,7 @@ mkdir -p "$WORK/java" "$WORK/flex" "$WORK/ruffle" "$SITE"/{java,ruffle,app,sdk}
 
 say Downloading
 [ -d "$GET/minibuilder" ] || git clone -q "$MINIBUILDER" "$GET/minibuilder"
+git -C "$GET/minibuilder" cat-file -e "$MINIBUILDER_COMMIT^{commit}" 2>/dev/null || git -C "$GET/minibuilder" fetch -q origin
 git -C "$GET/minibuilder" archive "$MINIBUILDER_COMMIT" AirMiniBuilder JetMBCompiler | tar x -C "$WORK"
 download "$JDK" $JDK_SHA
 download "$FLEX" $FLEX_SHA
@@ -65,7 +68,7 @@ export FLEX_HOME=$WORK/flex PLAYERGLOBAL_HOME=$WORK/flex/frameworks/libs/player
 	-output "$SITE/minibuilder.swf" src/AirMiniBuilder.as)
 cp "$WORK/AirMiniBuilder/version.xml" "$SITE/"
 cp "$WORK/AirMiniBuilder/src/icons/mb-128.png" "$SITE/icon.png"
-cp -r "$WORK/AirMiniBuilder/src/templates" "$SITE/app/"
+cp -R "$WORK/AirMiniBuilder/src/templates" "$SITE/app/"
 rm -rf "$SITE/app/templates/bin/.svn"
 
 say "Compile server (Java)"
@@ -89,12 +92,16 @@ python3 tools/pack-jre.py "$WORK/java" "$SITE/java"
 cp "$WORK"/java/coi-serviceworker.js "$SITE/"
 cp "$WORK"/ruffle/{ruffle.js,*.wasm,LICENSE*} "$SITE/ruffle/"
 cp web/* LICENSE "$SITE/"
-python3 - "$SITE" <<'PY'
-import json, pathlib, sys
+python3 - "$SITE" "${SOURCE_URL:-}" <<'PY'
+import html, json, pathlib, sys
 for folder in ('app', 'sdk'):
     root = pathlib.Path(sys.argv[1], folder)
     names = sorted(f.relative_to(root).as_posix() for f in root.rglob('*') if f.is_file())
     (root / 'files.json').write_text(json.dumps(names))
+if sys.argv[2]:
+    page = pathlib.Path(sys.argv[1], 'index.html')
+    link = f'<a href="{html.escape(sys.argv[2])}" target="_blank" rel="noopener">Source code</a>'
+    page.write_text(page.read_text(encoding='utf-8').replace('<!-- source link -->', link), encoding='utf-8')
 PY
 
 rm -rf "$WORK"

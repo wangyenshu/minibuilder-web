@@ -116,6 +116,19 @@ index 1cffc37..e076ced 100644
  			return so;
  		}
  		
+diff --git a/AirMiniBuilder/src/ro/minibuilder/main/editor/ImageEditor.as b/AirMiniBuilder/src/ro/minibuilder/main/editor/ImageEditor.as
+index ec752b6..b0858f6 100644
+--- a/AirMiniBuilder/src/ro/minibuilder/main/editor/ImageEditor.as
++++ b/AirMiniBuilder/src/ro/minibuilder/main/editor/ImageEditor.as
+@@ -35,6 +35,8 @@ package ro.minibuilder.main.editor
+ 		public function loadData(data:ByteArray):void
+ 		{
+ 			removeAll();
++			//A SWF file (FWS, CWS, ZWS) with the extension of an image would run with the permissions of the IDE.
++			if (data.length > 2 && data[1] == 0x57 && data[2] == 0x53) return;
+ 			var ld:Loader = new Loader;
+ 			ld.loadBytes(data);
+ 			ld.contentLoaderInfo.addEventListener(Event.COMPLETE, function(e:Event):void {
 diff --git a/AirMiniBuilder/src/ro/minibuilder/swcparser/SWFParser.as b/AirMiniBuilder/src/ro/minibuilder/swcparser/SWFParser.as
 index 2b36b96..842f24e 100644
 --- a/AirMiniBuilder/src/ro/minibuilder/swcparser/SWFParser.as

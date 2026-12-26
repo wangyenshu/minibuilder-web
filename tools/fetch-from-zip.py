@@ -7,7 +7,7 @@ import io, pathlib, re, subprocess, sys, zipfile
 
 
 def curl(*args):
-    return subprocess.run(['curl', '-fsSL', '--retry', '3', *args], check=True, stdout=subprocess.PIPE).stdout
+    return subprocess.run(['curl', '-fsSL', '--retry', '5', '--retry-all-errors', *args], check=True, stdout=subprocess.PIPE).stdout
 
 
 class Remote(io.RawIOBase):
@@ -27,7 +27,7 @@ class Remote(io.RawIOBase):
         end = min(self.at + len(buffer), self.size)
         if self.at >= end: return 0
         data = curl('-r', f'{self.at}-{end - 1}', self.url)
-        if len(data) != end - self.at: raise IOError('the server does not support ranges')
+        if len(data) != end - self.at: raise OSError('the server does not support range requests')
         buffer[:len(data)] = data
         self.at = end
         return len(data)

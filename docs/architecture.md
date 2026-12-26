@@ -32,6 +32,8 @@ The disk is a `Map` from absolute path to entry. Files have the form `{data: Uin
 
 Persistent entries are stored in the IndexedDB database `minibuilder`, object store `disk`, with the path as key. Preferences, shortcuts and recent projects are `SharedObject` data, which Ruffle stores in `localStorage`.
 
+Each browser tab has its own copy of the disk in memory. Changes are sent to the other tabs through the `BroadcastChannel` `minibuilder`. If two tabs save the same file, the last version is kept.
+
 ## Bridge between ActionScript and JavaScript
 
 ### ActionScript to JavaScript
@@ -80,7 +82,10 @@ Ruffle loads all URLs with `window.fetch`, which `web.js` replaces. Requests for
 |---|---|
 | `http://localhost:8564/JetMBCompiler/` | Compile server, see below |
 | `http://minibuilder.disk/PATH` | File from the virtual disk |
+| `http://ID.minibuilder.disk/PATH` | Same, limited to the project of the running SWF with the player ID |
 | `http://minibuilder.googlecode.com/` | `version.xml` of MiniBuilder |
+
+A running SWF is treated as untrusted. Its player is configured with `allowScriptAccess: false` and with a URL rewriting rule that redirects all requests to the hosts above to `ID.minibuilder.disk`. It can therefore read only the files of its own project and cannot use the compile server.
 
 The compile server has the interface of the original servlet:
 
@@ -126,5 +131,7 @@ If the JVM terminates unexpectedly, the current compilation fails with an error 
 ## Windows
 
 Each AIR window is a tab with its own Ruffle player. Only the player of the active tab runs. The others are suspended.
+
+The output of `trace()` is displayed below the running SWF. It is updated once per frame and limited to the last 1000 lines.
 
 The open projects are stored in `sessionStorage` and reopened when the page is reloaded.

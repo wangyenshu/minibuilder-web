@@ -17,7 +17,7 @@ header { display: flex; flex-wrap: wrap; align-items: end; background: var(--bar
 .tab .close:hover { opacity: 1; }
 .tab[data-active] { background: var(--hot); }
 #tools { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
-#status { color: #555b68; }
+#status, #tools a { color: #555b68; }
 #status.bad { color: #a11; }
 #tools button, dialog button { border: 1px solid var(--line); border-radius: 4px; background: #fff; padding: 4px 10px; cursor: pointer; }
 #tools button:hover, dialog button:hover { border-color: #7b808c; }

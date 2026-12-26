@@ -3,7 +3,7 @@
 
 Usage: make-sdk.py FLEX_SDK TARGET
 """
-import json, pathlib, re, shutil, sys, zipfile
+import pathlib, re, shutil, sys, zipfile
 
 sdk, target = map(pathlib.Path, sys.argv[1:])
 

@@ -1,0 +1,54 @@
+name: Build
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Check the scripts
+        run: |
+          shellcheck build.sh
+          python3 -m compileall -q tools tests serve.py
+          node --check web/compiler.js
+          node --check --input-type=module < web/web.js
+
+      # The key changes with every change of build.sh, which contains the versions and checksums.
+      - name: Cache the downloads
+        uses: actions/cache@v6
+        with:
+          path: downloads
+          key: downloads-${{ hashFiles('build.sh') }}
+
+      - name: Build
+        run: bash build.sh
+        env:
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}/tree/${{ github.sha }}
+
+      # Uses the Chrome browser of the runner.
+      - name: Smoke test
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet playwright==1.66.1
+          "$RUNNER_TEMP/venv/bin/python" tests/smoke.py
+
+      - name: Upload the website
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site

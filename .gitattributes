@@ -1,0 +1,3 @@
+# The patch contains lines with CRLF and must not be converted.
+*.patch -text
+*.sh text eol=lf
