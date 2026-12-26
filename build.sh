@@ -45,8 +45,10 @@ git -C "$GET/minibuilder" archive "$MINIBUILDER_COMMIT" AirMiniBuilder JetMBComp
 download "$JDK" $JDK_SHA
 download "$FLEX" $FLEX_SHA
 download "$RUFFLE" $RUFFLE_SHA
-[ -f "$GET/playerglobal.swc" ] && [ -f "$GET/airglobal.swc" ] || python3 tools/fetch-from-zip.py $ADOBE \
-	"frameworks/libs/player/11.1/playerglobal.swc=$GET/playerglobal.swc" "frameworks/libs/air/airglobal.swc=$GET/airglobal.swc"
+if [ ! -f "$GET/playerglobal.swc" ] || [ ! -f "$GET/airglobal.swc" ]; then
+	python3 tools/fetch-from-zip.py "$ADOBE" "frameworks/libs/player/11.1/playerglobal.swc=$GET/playerglobal.swc" \
+		"frameworks/libs/air/airglobal.swc=$GET/airglobal.swc"
+fi
 check "$GET/playerglobal.swc" $PLAYERGLOBAL_SHA
 check "$GET/airglobal.swc" $AIRGLOBAL_SHA
 
