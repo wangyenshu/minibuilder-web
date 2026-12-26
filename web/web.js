@@ -206,6 +206,8 @@ function openWindow(kind, path, title, config) {
 	$('windows').append(win.element);
 	windows.set(id, win);
 	acceptComposedText(win);
+	// Ruffle's notice about disabled hardware acceleration covers the window and takes the first click.
+	inPlayer(win, 'hardware-acceleration-modal').remove();
 	win.loaded = player.ruffle().load({
 		autoplay: 'on', unmuteOverlay: 'hidden', splashScreen: false, contextMenu: 'off',
 		deviceFontRenderer: 'canvas',   // render text with the fonts of the browser
@@ -268,9 +270,35 @@ function acceptComposedText(win) {
 		if (e.target === inPlayer(win, 'container')) input.focus({preventScroll: true});
 		else if (e.target === input) setTimeout(callPlayer, 0, win, 'mbFocus');
 	});
+	const forward = () => input.dispatchEvent(new Event('input'));
+	let composing = false;
+	root.addEventListener('compositionstart', () => { composing = true; });
 	root.addEventListener('input', e => { if (e.isComposing) e.stopPropagation(); }, true);
-	root.addEventListener('compositionend', () => setTimeout(() => input.dispatchEvent(new Event('input'))));
+	root.addEventListener('compositionend', () => { composing = false; setTimeout(forward); });
+	// A click ends the composition, but only after Flash has moved the focus to the clicked object.
+	win.element.addEventListener('pointerdown', () => { if (composing) forward(); }, true);
 }
+
+/*
+ * Releases modifier keys that are no longer held down.
+ *
+ * If the browser window loses the focus while a key is held down, for example Ctrl in Ctrl+Shift+J or Ctrl+T, the page
+ * receives no "keyup" event. Ruffle then considers the key pressed until it is pressed again, and typed text is
+ * treated as keyboard shortcuts.
+ */
+const heldModifiers = new Map();   // KeyboardEvent.code -> "keyup" event data
+const MODIFIERS = ['Control', 'Shift', 'Alt', 'AltGraph', 'Meta'];
+function releaseModifiers(e) {
+	if (!e.isTrusted) return;
+	for (const [code, data] of heldModifiers) {
+		if (e.getModifierState(data.key) || e.code === code) continue;
+		heldModifiers.delete(code);
+		if (active) active.player.dispatchEvent(new KeyboardEvent('keyup', data));
+	}
+	if (e.type === 'keydown' && MODIFIERS.includes(e.key)) heldModifiers.set(e.code, {key: e.key, code: e.code, location: e.location, bubbles: true});
+}
+addEventListener('pointerdown', releaseModifiers, true);
+addEventListener('keydown', releaseModifiers, true);
 addEventListener('keydown', e => { if (e.isComposing || e.key === 'Dead' || e.keyCode === 229) e.stopImmediatePropagation(); }, true);
 
 /** Calls a function that ActionScript has registered with ExternalInterface.addCallback(). */
