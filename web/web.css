@@ -37,7 +37,7 @@ header { display: flex; flex-wrap: wrap; align-items: end; background: var(--bar
 /* Inactive windows are made transparent instead of using display: none, because MiniBuilder adapts its panels to the player size. */
 .window { position: absolute; inset: 0; display: flex; flex-direction: column; opacity: 0; background: #e6e7ec; }
 .window[data-active] { z-index: 1; opacity: 1; }
-.window ruffle-player { flex: 1; min-height: 0; width: 100%; display: block; }
+.window .player { flex: 1; min-height: 0; width: 100%; display: block; }
 .run { background: #54575f; }
 .output { margin: 0; height: 110px; overflow: auto; padding: 6px 10px; background: #1f2127; color: #dfe3ea; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
 .output:empty::before { content: "trace() output appears here"; color: #7d8492; }

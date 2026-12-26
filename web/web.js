@@ -189,7 +189,9 @@ let active, lastId = 0;
 
 /** Creates a tab with a Ruffle player and activates it. config: additional options for the player */
 function openWindow(kind, path, title, config) {
-	const id = 'mb' + ++lastId, player = window.RufflePlayer.newest().createPlayer();
+	// The Ruffle browser extension registers its own version on the page. Only the bundled version is compatible with this site.
+	const id = 'mb' + ++lastId, player = window.RufflePlayer.sources.local.createPlayer();
+	player.className = 'player';   // the tag name varies if the extension is installed
 	player.setAttribute('name', id);   // Ruffle returns this attribute as ExternalInterface.objectID
 	const win = {id, kind, path, player, menu: [], element: make('section', {className: 'window ' + kind}, player)};
 	win.label = make('button', {textContent: title, onclick: () => activate(win)});
