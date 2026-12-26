@@ -1,0 +1,232 @@
+diff --git a/AirMiniBuilder/src/ro/minibuilder/main/air/MainWindow.as b/AirMiniBuilder/src/ro/minibuilder/main/air/MainWindow.as
+index 32ede67..4337539 100644
+--- a/AirMiniBuilder/src/ro/minibuilder/main/air/MainWindow.as
++++ b/AirMiniBuilder/src/ro/minibuilder/main/air/MainWindow.as
+@@ -32,8 +32,6 @@ package ro.minibuilder.main.air
+ 	import webair.NativeMenu;
+ 	import webair.NativeMenuItem;
+ 	import webair.NativeWindow;
+-	import webair.NativeWindowInitOptions;
+-	import webair.NativeWindowType;
+ 	import flash.display.Sprite;
+ 	import flash.events.Event;
+ 	import webair.InvokeEvent;
+@@ -41,7 +39,6 @@ package ro.minibuilder.main.air
+ 	import webair.NativeDragEvent;
+ 	import webair.File;
+ 	import flash.geom.Rectangle;
+-	import flash.html.HTMLLoader;
+ 	import flash.net.SharedObject;
+ 	import flash.net.URLRequest;
+ 	import flash.system.ApplicationDomain;
+@@ -70,7 +67,11 @@ package ro.minibuilder.main.air
+ 		
+ 		function MainWindow()
+ 		{
+-			if (!stage) return;
++			if (Air.project)
++			{
++				startProject(Air.project);
++				return;
++			}
+ 			Debugger.setParent(stage, Capabilities.isDebugger);
+ 			
+ 			//var npsi:NativeProcessStartupInfo = new NativeProcessStartupInfo();
+@@ -169,57 +170,8 @@ package ro.minibuilder.main.air
+ 				return;
+ 			}
+ 			
+-			//first lookup if we don't have it open
+-			for each (var nw:NativeWindow in NativeApplication.nativeApplication.openedWindows)
+-			{
+-				if (nw.stage.getChildAt(0).hasOwnProperty('windowID') && nw.stage.getChildAt(0)['windowID'] == path)
+-				{
+-					NativeApplication.nativeApplication.menu = nw.menu;
+-					nw.activate();
+-					return;
+-				}
+-			}
+-			
+-			var win:NativeWindow = new NativeWindow(new NativeWindowInitOptions());
+-			
+-			//remebered size
+-			if (!Preferences.config.data.winSize) Preferences.config.data.winSize = {};
+-			if (!Preferences.config.data.winSize[path]) Preferences.config.data.winSize[path] = {w:900, h:600};
+-			win.width = Preferences.config.data.winSize[path].w;
+-			win.height = Preferences.config.data.winSize[path].h;
+-			
+-			win.title = 'Flash MiniBuilder - ' + new File(path).name;
+-			win.visible = true;
+-			win.activate();
+-			win.stage.align = 'TL';
+-			win.stage.scaleMode = 'noScale';
+-			
+-			//remember size
+-			win.addEventListener(Event.RESIZE, function(e:Event):void {
+-				Preferences.config.data.winSize[path] = {w:win.width, h:win.height};
+-			});
+-			
+-			var ld:Loader = new Loader;
+-			
+-			win.addEventListener(Event.CLOSE, function(e:Event):void {
+-				for each(var win:NativeWindow in NativeApplication.nativeApplication.openedWindows)
+-					if (win.visible) return;
+-					NativeApplication.nativeApplication.exit();
+-			});
+-			win.addEventListener(Event.ACTIVATE, function(e:Event):void {
+-				if (win.menu)
+-					NativeApplication.nativeApplication.menu = win.menu;
+-			});
+-			
+-			var context:LoaderContext = new LoaderContext(false, new ApplicationDomain);
+-			context.allowLoadBytesCodeExecution = true;
+-			debug('url='+stage.loaderInfo.url);
+-			ld.loadBytes(loaderInfo.bytes, context);
+-			ld.contentLoaderInfo.addEventListener(Event.INIT, function (e:Event):void
+-			{
+-				win.stage.addChild(ld.content);
+-				ld.content['startProject'](path);
+-			});
++			//The page opens the project in a new player, whose constructor calls startProject().
++			Air.call('openWindow', path);
+ 		}
+ 		
+ 		public var pwin:ProjectWindow;
+@@ -293,7 +245,9 @@ package ro.minibuilder.main.air
+ 		
+ 		public function closeWindow():void
+ 		{
+-			NativeWindow.of(pwin.stage).close();
++			//NativeWindow.close() does not dispatch Event.CLOSING, which triggers the check for unsaved files.
++			if (NativeWindow.of(pwin.stage).dispatchEvent(new Event(NativeWindow.CLOSING, false, true)))
++				NativeWindow.of(pwin.stage).close();
+ 		}
+ 		
+ 		/*public function swfPopup(swfPath:String):void
+diff --git a/AirMiniBuilder/src/ro/minibuilder/main/air/Preferences.as b/AirMiniBuilder/src/ro/minibuilder/main/air/Preferences.as
+index 1cffc37..e076ced 100644
+--- a/AirMiniBuilder/src/ro/minibuilder/main/air/Preferences.as
++++ b/AirMiniBuilder/src/ro/minibuilder/main/air/Preferences.as
+@@ -26,6 +26,8 @@ package ro.minibuilder.main.air
+ 		{
+ 			if (!so) 
+ 				so = SharedObject.getLocal('configuration');
++			//AIR projects are run by the page. The path must be set, but is not evaluated.
++			if (!so.data.airsdk) so.data.airsdk = '/sdk';
+ 			return so;
+ 		}
+ 		
+diff --git a/AirMiniBuilder/src/ro/minibuilder/swcparser/SWFParser.as b/AirMiniBuilder/src/ro/minibuilder/swcparser/SWFParser.as
+index 2b36b96..842f24e 100644
+--- a/AirMiniBuilder/src/ro/minibuilder/swcparser/SWFParser.as
++++ b/AirMiniBuilder/src/ro/minibuilder/swcparser/SWFParser.as
+@@ -98,6 +98,8 @@ package ro.minibuilder.swcparser
+ 
+ 	        swf.endian = "littleEndian"
+ 	        var version:uint = swf.readUnsignedInt()
++	        //Newer versions have the same file layout as version 10.
++	        if ((version & 0xFFFFFF) == (67|87<<8|83<<16) && version>>>24 > 10) version = 67|87<<8|83<<16|10<<24
+ 	        switch (version) 
+ 	        {
+ 		        case 46<<16|14:
+diff --git a/AirMiniBuilder/src/ro/victordramba/scriptarea/ScriptArea.as b/AirMiniBuilder/src/ro/victordramba/scriptarea/ScriptArea.as
+index 6a94f64..03950cc 100644
+--- a/AirMiniBuilder/src/ro/victordramba/scriptarea/ScriptArea.as
++++ b/AirMiniBuilder/src/ro/victordramba/scriptarea/ScriptArea.as
+@@ -19,8 +19,8 @@ package ro.victordramba.scriptarea
+ 		
+ 		protected var _text:String = '';
+ 		
+-		private var boxHeight:int;
+-		private var boxWidth:int;
++		private var boxHeight:Number;
++		private var boxWidth:Number;
+ 		
+ 		private var _scrollY:int = 0;
+ 		private var firstPos:int = 0;
+@@ -67,9 +67,12 @@ package ro.victordramba.scriptarea
+ 			tf.defaultTextFormat = fmt;
+ 			
+ 			
++			//Ruffle reports fractional sizes. Measuring 10 rows and columns reduces the rounding error.
+ 			tf.text = ' ';
+-			boxHeight = tf.getLineMetrics(0).height;
+-			boxWidth = tf.getLineMetrics(0).width;
++			var w:Number = tf.textWidth, h:Number = tf.textHeight;
++			tf.text = '           \r\r\r\r\r\r\r\r\r\r ';
++			boxHeight = (tf.textHeight - h) / 10;
++			boxWidth = (tf.textWidth - w) / 10;
+ 			tf.text = '';
+ 			
+ 			addChild(tf);
+@@ -426,7 +429,7 @@ package ro.victordramba.scriptarea
+ 		{
+ 			if (p.y < 0) return firstPos;
+ 			var pos:int = 0;
+-			var y:int = boxHeight;
++			var y:Number = boxHeight;
+ 			while (p.y + _scrollY*boxHeight > y)
+ 			{
+ 				pos = _text.indexOf(NL, pos)+1;
+@@ -439,7 +442,7 @@ package ro.victordramba.scriptarea
+ 				}
+ 				y += boxHeight; 
+ 			}
+-			var cx:int = 0;
++			var cx:Number = 0;
+ 			var c:String;
+ 			for (var i:int=pos; i<_text.length && (c=_text.charAt(i))!=NL; i++)
+ 			{
+diff --git a/AirMiniBuilder/src/ro/victordramba/scriptarea/ScriptAreaEvents.as b/AirMiniBuilder/src/ro/victordramba/scriptarea/ScriptAreaEvents.as
+index aa469e6..5cdd2f6 100644
+--- a/AirMiniBuilder/src/ro/victordramba/scriptarea/ScriptAreaEvents.as
++++ b/AirMiniBuilder/src/ro/victordramba/scriptarea/ScriptAreaEvents.as
+@@ -19,6 +19,7 @@ package ro.victordramba.scriptarea
+ 	import flash.ui.MouseCursor;
+ 	import flash.utils.clearInterval;
+ 	import flash.utils.setInterval;
++	import flash.utils.setTimeout;
+ 
+ 	/*import flash.desktop.Clipboard;
+ 	import webair.ClipboardFormats;
+@@ -149,6 +150,10 @@ package ro.victordramba.scriptarea
+ 		
+ 		public function onMouseDown(e:MouseEvent):void
+ 		{
++			//In Ruffle, AsWing moves the focus to the enclosing tabbed pane after this event.
++			var me:ScriptAreaEvents = this;
++			setTimeout(function():void { if (stage) stage.focus = me; }, 1);
++			
+ 			var dragStart:int;
+ 			if (e.shiftKey)
+ 			{
+@@ -457,13 +462,11 @@ package ro.victordramba.scriptarea
+ 			//else if (e.ctrlKey) return;
+ 			else if (e.charCode!=0)
+ 			{
+-				//replaceSelection(c);
+-				//dipatchChange();
+-				
+ 				//don't capture CTRL+Key
+ 				if (e.ctrlKey && !e.altKey) return;
+-				captureInput();
+-				return;
++				//captureInput() has no effect in Ruffle: ScriptAreaComponent resets the focus before the text input event.
++				replaceSelection(c);
++				dipatchChange();
+ 			}
+ 			else return;
+ 
+diff --git a/AirMiniBuilder/src/templates/as3-appclass.tpl b/AirMiniBuilder/src/templates/as3-appclass.tpl
+index cb1bf4b..5b38c04 100644
+--- a/AirMiniBuilder/src/templates/as3-appclass.tpl
++++ b/AirMiniBuilder/src/templates/as3-appclass.tpl
+@@ -42,7 +42,7 @@ package ${PACKAGE}
+ 			{
+ 				var i:uint;
+ 				for each(s in a)
+-					s.rotation += i++/3;
++					s.rotation += (i++)/3;
+ 
+ 				rotation += .6;
+ 				rotationY += .4;

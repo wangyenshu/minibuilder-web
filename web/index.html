@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flash MiniBuilder</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="web.css">
+</head>
+<body>
+<header>
+	<div id="tabs" role="tablist" aria-label="Windows"></div>
+	<div id="tools">
+		<span id="status" role="status"></span>
+		<button id="filesButton">Files…</button>
+	</div>
+	<div id="menubar" role="menubar"></div>
+</header>
+<main id="windows"><p id="loading">Loading MiniBuilder…</p></main>
+
+<dialog id="files" aria-labelledby="filesTitle">
+	<h2 id="filesTitle">Files</h2>
+	<p id="filesPath"></p>
+	<ul id="filesList"></ul>
+	<p class="row">
+		<button id="filesNew">New folder</button>
+		<button id="filesImport">Import files or .zip</button>
+		<button id="filesImportFolder">Import folder</button>
+		<button id="filesZip">Download as .zip</button>
+	</p>
+	<p class="row end">
+		<button id="filesCancel">Close</button>
+		<button id="filesChoose" class="main">Choose this folder</button>
+	</p>
+	<input id="pickFiles" type="file" multiple hidden>
+	<input id="pickFolder" type="file" webkitdirectory hidden>
+</dialog>
+
+<!-- Adds the COOP and COEP headers if the host does not send them. Must be in the same directory as this page. -->
+<script src="coi-serviceworker.js"></script>
+<script src="ruffle/ruffle.js"></script>
+<script type="module" src="web.js"></script>
+</body>
+</html>

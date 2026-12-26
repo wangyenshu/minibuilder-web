@@ -1,0 +1,58 @@
+/* MiniBuilder uses Tahoma. These rules define substitutes for systems without this font. */
+@font-face { font-family: Tahoma; src: local("Tahoma"), local("Verdana"), local("DejaVu Sans Condensed"), local("DejaVu Sans"), local("Noto Sans"), local("Roboto"), local("Liberation Sans"), local("Arial"); }
+@font-face { font-family: Tahoma; font-weight: bold; src: local("Tahoma Bold"), local("Verdana Bold"), local("DejaVu Sans Condensed Bold"), local("DejaVu Sans Bold"), local("Noto Sans Bold"), local("Roboto Bold"), local("Liberation Sans Bold"), local("Arial Bold"); }
+
+:root { --line: #b9bcc4; --bar: #e6e7ec; --hot: #ffbe0b; --ink: #23262e; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: #fff; color: var(--ink); font: 13px/1.4 system-ui, sans-serif; }
+button { font: inherit; color: inherit; }
+button:focus-visible, li:focus-visible { outline: 2px solid #1a73e8; outline-offset: -2px; }
+
+header { display: flex; flex-wrap: wrap; align-items: end; background: var(--bar); border-bottom: 1px solid var(--line); }
+#tabs { display: flex; flex: 1; gap: 2px; padding: 5px 6px 0; overflow-x: auto; }
+.tab { display: flex; border: 1px solid var(--line); border-bottom: 0; border-radius: 5px 5px 0 0; background: #d6d8df; white-space: nowrap; }
+.tab button { border: 0; background: none; padding: 5px 10px; cursor: pointer; }
+.tab .close { padding: 5px 8px 5px 0; opacity: .6; }
+.tab .close:hover { opacity: 1; }
+.tab[data-active] { background: var(--hot); }
+#tools { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
+#status { color: #555b68; }
+#status.bad { color: #a11; }
+#tools button, dialog button { border: 1px solid var(--line); border-radius: 4px; background: #fff; padding: 4px 10px; cursor: pointer; }
+#tools button:hover, dialog button:hover { border-color: #7b808c; }
+
+#menubar { flex-basis: 100%; display: flex; background: #f6f6f8; border-top: 1px solid var(--line); }
+#menubar:empty { display: none; }
+#menubar > div { position: relative; }
+#menubar button { border: 0; background: none; padding: 4px 11px; cursor: pointer; text-align: left; white-space: nowrap; }
+#menubar button:hover, #menubar button[aria-expanded=true] { background: #ffe39a; }
+#menubar .popup { position: absolute; z-index: 10; top: 100%; left: 0; min-width: 190px; padding: 4px 0; background: #fff; border: 1px solid var(--line); box-shadow: 0 4px 14px #0003; }
+#menubar .popup button { display: block; width: 100%; padding: 5px 16px; }
+#menubar .popup b { display: block; padding: 5px 16px 1px; font-weight: 600; color: #6a6f7b; }
+#menubar hr { margin: 4px 0; border: 0; border-top: 1px solid #e2e3e8; }
+
+#windows { position: relative; flex: 1; min-height: 0; }
+#loading { padding: 40px; text-align: center; color: #6a6f7b; }
+/* Inactive windows are made transparent instead of using display: none, because MiniBuilder adapts its panels to the player size. */
+.window { position: absolute; inset: 0; display: flex; flex-direction: column; opacity: 0; background: #e6e7ec; }
+.window[data-active] { z-index: 1; opacity: 1; }
+.window ruffle-player { flex: 1; min-height: 0; width: 100%; display: block; }
+.run { background: #54575f; }
+.output { margin: 0; height: 110px; overflow: auto; padding: 6px 10px; background: #1f2127; color: #dfe3ea; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
+.output:empty::before { content: "trace() output appears here"; color: #7d8492; }
+
+dialog { width: min(560px, 94vw); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; color: inherit; box-shadow: 0 12px 40px #0005; }
+dialog::backdrop { background: #0004; }
+dialog h2 { margin: 0 0 4px; font-size: 16px; }
+#filesPath { margin: 0 0 8px; color: #555b68; word-break: break-all; }
+#filesList { height: 240px; overflow: auto; margin: 0 0 10px; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 4px; }
+#filesList li { display: flex; align-items: center; gap: 6px; padding: 2px 8px; }
+#filesList li:hover { background: #fff6dc; }
+#filesList .name { flex: 1; border: 0; background: none; padding: 4px 0; text-align: left; overflow-wrap: anywhere; }
+#filesList .empty { color: #6a6f7b; padding: 10px; }
+#filesList small { color: #6a6f7b; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.row.end { justify-content: end; margin: 0; }
+dialog button.main { background: var(--hot); border-color: #d99e00; }
+[hidden] { display: none !important; }
